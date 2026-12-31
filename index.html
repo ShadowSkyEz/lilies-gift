@@ -1,0 +1,836 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>lilies_gift.js — CodeRose</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #000000;
+      color: #eaeaea;
+      overflow: hidden;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      -webkit-font-smoothing: antialiased;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: grab;
+    }
+    canvas:active {
+      cursor: grabbing;
+    }
+    .sound-btn {
+      position: fixed;
+      top: max(14px, env(safe-area-inset-top));
+      right: 14px;
+      height: 36px;
+      padding: 0 12px;
+      border-radius: 18px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #eaeaea;
+      font-family: inherit;
+      font-size: 12px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      z-index: 20;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      opacity: 0;
+      transform: translateY(-8px);
+      animation: uiFadeIn 2.2s cubic-bezier(0.22, 1, 0.36, 1) 1.2s forwards;
+    }
+    .code-card {
+      position: fixed;
+      left: 50%;
+      bottom: max(12px, env(safe-area-inset-bottom));
+      transform: translate(-50%, 18px);
+      width: min(92vw, 520px);
+      background: rgba(14, 15, 19, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 14px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.8);
+      overflow: hidden;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      z-index: 10;
+      opacity: 0;
+      animation: cardSlideUp 2.4s cubic-bezier(0.22, 1, 0.36, 1) 1.8s forwards;
+    }
+    @keyframes uiFadeIn {
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+    @keyframes cardSlideUp {
+      to {
+        opacity: 1;
+        transform: translate(-50%, 0);
+      }
+    }
+    .code-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 14px;
+      background: rgba(255, 255, 255, 0.04);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 12px;
+      color: #d4d7de;
+    }
+    .dots {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+    }
+    .dot.r { background: #ff5f56; }
+    .dot.y { background: #ffbd2e; }
+    .dot.g { background: #27c93f; }
+    .title { margin-left: 8px; color: #e5e7eb; }
+    .brand { color: #8c93a3; font-size: 11px; }
+    .code-body {
+      padding: 8px 14px 10px;
+      font-size: 11px;
+      line-height: 1.48;
+      color: #cfd5e2;
+      white-space: pre;
+      overflow: hidden;
+      height: 82px;
+    }
+    .ln {
+      display: inline-block;
+      width: 24px;
+      color: #5d6473;
+      user-select: none;
+    }
+    .kw { color: #c792ea; }
+    .str { color: #c3e88d; }
+    .num { color: #f78c6c; }
+    .fn { color: #82aaff; }
+  </style>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+  <audio id="bgMusic" src="nuts.mp3" loop preload="auto" playsinline></audio>
+  <button class="sound-btn" id="soundBtn" title="Музыка">
+    <span id="soundIcon">🔇</span>
+    <span>Lil Peep — nuts</span>
+  </button>
+
+  <div class="code-card">
+    <div class="code-header">
+      <div class="dots">
+        <span class="dot r"></span>
+        <span class="dot y"></span>
+        <span class="dot g"></span>
+        <span class="title">lilies_gift.js — код</span>
+      </div>
+      <span class="brand">CodeRose</span>
+    </div>
+    <div class="code-body" id="codeBody"></div>
+  </div>
+
+  <script>
+    const tg = window.Telegram?.WebApp;
+    if (tg) {
+      tg.ready();
+      tg.expand();
+      if (tg.disableVerticalSwipes) {
+        tg.disableVerticalSwipes();
+      }
+      tg.setHeaderColor("#000000");
+      tg.setBackgroundColor("#000000");
+    }
+
+    // Точный тайминг дропа из дорожки (8.73 сек)
+    const DROP_TIME = 8.73;
+
+    const bgMusic = document.getElementById("bgMusic");
+    const soundBtn = document.getElementById("soundBtn");
+    const soundIcon = document.getElementById("soundIcon");
+    bgMusic.volume = 0.78;
+
+    let userPaused = false;
+    let audioCtx = null;
+    let analyser = null;
+    let freqData = null;
+    let beatEnergy = 0;
+
+    function initBeatAnalyser() {
+      if (analyser) return;
+      try {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContext) return;
+        audioCtx = new AudioContext();
+        const src = audioCtx.createMediaElementSource(bgMusic);
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 128;
+        analyser.smoothingTimeConstant = 0.82;
+        freqData = new Uint8Array(analyser.frequencyBinCount);
+        src.connect(analyser);
+        analyser.connect(audioCtx.destination);
+      } catch (e) {
+        analyser = null;
+      }
+    }
+
+    function updateSoundIcon() {
+      soundIcon.textContent = (!bgMusic.paused && !bgMusic.muted) ? "🔊" : "🔇";
+    }
+
+    async function tryStartMusic() {
+      if (userPaused) return;
+      try {
+        initBeatAnalyser();
+        if (audioCtx && audioCtx.state === "suspended") {
+          await audioCtx.resume();
+        }
+        await bgMusic.play();
+        updateSoundIcon();
+      } catch (e) {
+        updateSoundIcon();
+      }
+    }
+
+    window.addEventListener("load", tryStartMusic);
+    document.addEventListener("DOMContentLoaded", tryStartMusic);
+    tryStartMusic();
+
+    const unlockEvents = ["pointerdown", "touchstart", "click", "keydown"];
+    const onFirstInteraction = () => {
+      if (bgMusic.paused && !userPaused) {
+        tryStartMusic();
+      }
+      if (!bgMusic.paused) {
+        unlockEvents.forEach(ev => window.removeEventListener(ev, onFirstInteraction));
+      }
+    };
+    unlockEvents.forEach(ev => window.addEventListener(ev, onFirstInteraction, { passive: true }));
+
+    soundBtn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      if (bgMusic.paused) {
+        userPaused = false;
+        await tryStartMusic();
+      } else {
+        userPaused = true;
+        bgMusic.pause();
+        updateSoundIcon();
+      }
+    });
+
+    function decodeBase64Url(str) {
+      try {
+        const b64 = str.replaceAll("-", "+").replaceAll("_", "/");
+        const bin = atob(b64);
+        const bytes = Uint8Array.from(bin, c => c.codePointAt(0));
+        return new TextDecoder().decode(bytes);
+      } catch {
+        return "";
+      }
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    const startParam = tg?.initDataUnsafe?.start_param || params.get("tgWebAppStartParam") || "";
+    const rawWish = params.get("wish") || decodeBase64Url(startParam) || "Пусть сегодняшний день станет теплее.";
+    const wish = rawWish.slice(0, 80);
+
+    const letters = [..."АЛЫЙ ЛИКОРИС СИЯТЬ ЛЮБИТЬ ЦВЕСТИ НЕЖНОСТЬ "];
+    const camera = { distance: 13.4, pitch: 0.16 };
+
+    function escapeHtml(str) {
+      return str
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+    }
+
+    const codeLines = [
+      `<span class="ln">1</span><span class="kw">const</span> bouquet = <span class="kw">await</span> <span class="fn">load</span>(<span class="str">"lycoris_radiata.bin"</span>);`,
+      `<span class="ln">2</span><span class="kw">const</span> track = <span class="kw">new</span> <span class="fn">Audio</span>(<span class="str">"Lil Peep - nuts.mp3"</span>);`,
+      `<span class="ln">3</span><span class="kw">const</span> dropAt = <span class="num">8.73</span>; <span class="kw">const</span> wish = <span class="str">"${escapeHtml(wish)}"</span>;`,
+      `<span class="ln">4</span><span class="kw">const</span> camera = { distance: <span class="num">13.4</span>, pitch: <span class="num">0.16</span> };`,
+      `<span class="ln">5</span><span class="kw">const</span> petals = bouquet.points.<span class="fn">filter</span>(p =&gt; p.material === <span class="num">1</span>);`,
+      `<span class="ln">6</span>`,
+      `<span class="ln">7</span><span class="kw">function</span> <span class="fn">openPetal</span>(point, t) {`,
+      `<span class="ln">8</span>  <span class="kw">const</span> { start, end, anchor, position } = point;`,
+      `<span class="ln">9</span>  <span class="kw">const</span> bloom = <span class="fn">smootherstep</span>(start, end, t);`,
+      `<span class="ln">10</span>  <span class="kw">return</span> <span class="fn">mix</span>(anchor, position, bloom);`,
+      `<span class="ln">11</span>}`,
+      `<span class="ln">12</span>`,
+      `<span class="ln">13</span><span class="kw">function</span> <span class="fn">drawLily</span>(time) {`,
+      `<span class="ln">14</span>  <span class="kw">const</span> angle = time * <span class="num">0.36</span> + dragYaw;`,
+      `<span class="ln">15</span>  <span class="kw">const</span> pulse = <span class="fn">getBassEnergy</span>(track);`
+    ];
+
+    function clamp(v, min, max) {
+      return Math.max(min, Math.min(max, v));
+    }
+
+    function smoothstep(edge0, edge1, x) {
+      const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+      return t * t * (3 - 2 * t);
+    }
+
+    function smootherstep(edge0, edge1, x) {
+      const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+      return t * t * t * (t * (t * 6 - 15) + 10);
+    }
+
+    function easeOutQuart(x) {
+      const t = clamp(x, 0, 1);
+      return 1 - Math.pow(1 - t, 4);
+    }
+
+    function easeOutExpo(x) {
+      const t = clamp(x, 0, 1);
+      return t === 1 ? 1 : 1 - Math.pow(2, -10 * t);
+    }
+
+    function easeInOutSine(x) {
+      const t = clamp(x, 0, 1);
+      return -(Math.cos(Math.PI * t) - 1) / 2;
+    }
+
+    function mix(a, b, t) {
+      return [
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t
+      ];
+    }
+
+    // Синхронизация с дорожкой (дроп ровно на 8.73с):
+    // 0.0 -> 8.2с: букет плавно собирается из спирального вихря в стройные стебли и закрытые бутоны (напряжение на яме перед 8.73)
+    // 8.73с+: в момент вступления бита бутоны эффектно и плавно раскрываются в пышный алый ликорис
+    function openPetal(point, t) {
+      const { start, end, anchor, position, vortex, gatherStart, gatherEnd } = point;
+
+      const gather = smootherstep(gatherStart, gatherEnd, t);
+      const swirlAngle = (1 - gather) * 3.2;
+      const vx = vortex[0] * Math.cos(swirlAngle) - vortex[2] * Math.sin(swirlAngle);
+      const vz = vortex[0] * Math.sin(swirlAngle) + vortex[2] * Math.cos(swirlAngle);
+      const gatheredPos = mix([vx, vortex[1], vz], anchor, gather);
+
+      const bloomRaw = clamp((t - start) / (end - start), 0, 1);
+      const bloom = point.material === 3
+        ? smootherstep(0, 1, bloomRaw)
+        : easeOutExpo(bloomRaw) * 0.72 + smootherstep(0, 1, bloomRaw) * 0.28;
+
+      return mix(gatheredPos, position, bloom);
+    }
+
+    function rotY(v, a) {
+      const c = Math.cos(a), s = Math.sin(a);
+      return [v[0] * c + v[2] * s, v[1], -v[0] * s + v[2] * c];
+    }
+
+    function rotX(v, a) {
+      const c = Math.cos(a), s = Math.sin(a);
+      return [v[0], v[1] * c - v[2] * s, v[1] * s + v[2] * c];
+    }
+
+    function orientVec(v, tiltX, tiltZ) {
+      const p = rotX(v, tiltX);
+      const cz = Math.cos(tiltZ), sz = Math.sin(tiltZ);
+      return [p[0] * cz - p[1] * sz, p[0] * sz + p[1] * cz, p[2]];
+    }
+
+    let seed = 7717;
+    function rand() {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    }
+
+    function makeVortexOrigin(pos) {
+      const a = rand() * Math.PI * 2;
+      const rad = 5.0 + rand() * 5.6;
+      const yOffset = (rand() - 0.5) * 7.8;
+      return [
+        pos[0] * 0.22 + Math.cos(a) * rad,
+        pos[1] * 0.45 + yOffset,
+        pos[2] * 0.22 + Math.sin(a) * rad
+      ];
+    }
+
+    function buildLycorisRadiata() {
+      const points = [];
+      let idx = 0;
+      const pickChar = () => {
+        let ch = letters[idx++ % letters.length];
+        if (ch === " ") ch = letters[idx++ % letters.length];
+        return ch;
+      };
+
+      const stems = [
+        { cx: 0.0,   cy: 3.15, cz: 0.0,   tiltX: 0.04,  tiltZ: 0.0,   scale: 1.25, florets: 7 },
+        { cx: -2.25, cy: 1.95, cz: 0.62,  tiltX: 0.14,  tiltZ: 0.28,  scale: 1.06, florets: 6 },
+        { cx: 2.22,  cy: 1.85, cz: -0.52, tiltX: -0.14, tiltZ: -0.28, scale: 1.06, florets: 6 },
+        { cx: 0.18,  cy: 1.15, cz: 1.55,  tiltX: 0.26,  tiltZ: -0.06, scale: 0.96, florets: 5 }
+      ];
+
+      stems.forEach((st, si) => {
+        const base = [st.cx * 0.07, -3.9, st.cz * 0.07];
+        const top = [st.cx, st.cy, st.cz];
+
+        // Стебли плавно вырастают и собираются до 6.2с (до дропа на 8.73с)
+        for (let i = 0; i < 62; i++) {
+          const u = i / 61;
+          const sway = Math.sin(u * Math.PI) * 0.15 * (si === 1 ? -1 : si === 2 ? 1 : 0);
+          const x = base[0] + (top[0] - base[0]) * u + sway;
+          const y = base[1] + (top[1] - base[1]) * u;
+          const z = base[2] + (top[2] - base[2]) * u;
+          const pos = [x, y, z];
+          points.push({
+            material: 3,
+            char: pickChar(),
+            gatherStart: 0.2 + u * 1.4,
+            gatherEnd: 3.8 + u * 1.8,
+            start: 0.6 + u * 1.8,
+            end: 4.8 + u * 2.0,
+            vortex: makeVortexOrigin(pos),
+            anchor: [x * 0.16, y - 0.45 * (1 - u), z * 0.16],
+            position: pos
+          });
+
+          if (i % 2 === 0) {
+            const thick = 0.045 * (1 - u * 0.45);
+            const pos2 = [x + thick, y, z - thick];
+            points.push({
+              material: 3,
+              char: pickChar(),
+              gatherStart: 0.3 + u * 1.4,
+              gatherEnd: 3.9 + u * 1.8,
+              start: 0.8 + u * 1.8,
+              end: 5.0 + u * 2.0,
+              vortex: makeVortexOrigin(pos2),
+              anchor: [x * 0.16, y - 0.45 * (1 - u), z * 0.16],
+              position: pos2
+            });
+          }
+        }
+
+        // Прикорневые листья собираются к 5.5с
+        for (let bl = 0; bl < 2; bl++) {
+          const leafYaw = si * 1.55 + bl * 2.4;
+          for (let s = 0; s < 16; s++) {
+            const u = s / 15;
+            const reach = (0.12 + u * 1.35) * st.scale;
+            const archY = -3.9 + u * 1.75 - Math.pow(u, 2.1) * 0.85;
+            const pos = [
+              base[0] + Math.cos(leafYaw) * reach,
+              archY,
+              base[2] + Math.sin(leafYaw) * reach
+            ];
+            points.push({
+              material: 3,
+              char: pickChar(),
+              gatherStart: 0.3 + u * 1.1,
+              gatherEnd: 3.6 + u * 1.4,
+              start: 0.8 + u * 1.3,
+              end: 4.5 + u * 1.6,
+              vortex: makeVortexOrigin(pos),
+              anchor: [base[0], archY, base[2]],
+              position: pos
+            });
+          }
+        }
+
+        for (let f = 0; f < st.florets; f++) {
+          const yaw = (f / st.florets) * Math.PI * 2 + si * 0.55;
+          const dirX = Math.cos(yaw);
+          const dirZ = Math.sin(yaw);
+
+          // Цветоножки раскрываются чуть раньше дропа (6.8..8.6с), подготавливая бутоны
+          for (let pd = 0; pd < 6; pd++) {
+            const u = pd / 5;
+            let pv = [dirX * u * 0.46 * st.scale, u * 0.15 * st.scale, dirZ * u * 0.46 * st.scale];
+            pv = orientVec(pv, st.tiltX, st.tiltZ);
+            const pos = [st.cx + pv[0], st.cy + pv[1], st.cz + pv[2]];
+            points.push({
+              material: 3,
+              char: pickChar(),
+              gatherStart: 2.2 + si * 0.35,
+              gatherEnd: 6.4 + si * 0.35,
+              start: 6.5 + si * 0.25,
+              end: 8.65,
+              vortex: makeVortexOrigin(pos),
+              anchor: [st.cx * 0.25, st.cy - 0.15, st.cz * 0.25],
+              position: pos
+            });
+          }
+
+          // Лепестки:
+          // 1) Слетаются в закрытые бутоны к 7.6с (прямо перед ямой на дорожке)
+          // 2) Открываются ровно с момента DROP_TIME (8.73с) и плавно распускаются до ~12.4с
+          for (let p = 0; p < 6; p++) {
+            const ringAngle = (p / 6) * Math.PI * 2 + 0.3;
+            const cosR = Math.cos(ringAngle);
+            const sinR = Math.sin(ringAngle);
+
+            for (let k = 0; k < 12; k++) {
+              const u = k / 11;
+              const forward = (0.44 + Math.sin(u * Math.PI * 0.78) * 0.55 - Math.pow(u, 2.2) * 0.62) * st.scale;
+              const spread = (0.06 + Math.pow(u, 0.82) * 0.96) * st.scale;
+              const ruffle = Math.sin(u * Math.PI * 5.0 + p * 1.3) * 0.062 * u * st.scale;
+
+              const lx = dirX * forward - dirZ * (spread * cosR + ruffle);
+              const ly = spread * sinR + ruffle * 0.5;
+              const lz = dirZ * forward + dirX * (spread * cosR + ruffle);
+
+              const lp = orientVec([lx, ly, lz], st.tiltX, st.tiltZ);
+              const pos = [st.cx + lp[0], st.cy + lp[1], st.cz + lp[2]];
+              const anchor = [
+                st.cx * 0.32 + dirX * (0.08 + u * 0.24),
+                st.cy - 0.08 + u * 0.78,
+                st.cz * 0.32 + dirZ * (0.08 + u * 0.24)
+              ];
+              points.push({
+                material: 1,
+                char: pickChar(),
+                gatherStart: 1.8 + si * 0.35 + f * 0.06,
+                gatherEnd: 6.6 + si * 0.35 + u * 0.6,
+                start: DROP_TIME + si * 0.08 + f * 0.03,
+                end: DROP_TIME + 3.1 + si * 0.25 + u * 0.65,
+                vortex: makeVortexOrigin(pos),
+                anchor,
+                position: pos
+              });
+            }
+          }
+
+          // Тычинки и пестики: выстреливают и распускаются сразу за лепестками с 8.85с
+          for (let tm = 0; tm < 7; tm++) {
+            const isPistil = tm === 6;
+            const fanYaw = isPistil ? 0 : ((tm - 2.5) / 2.6) * 0.44;
+            const fanPitch = isPistil ? 0.18 : ((tm % 3) - 1) * 0.12;
+            const tDirX = Math.cos(yaw + fanYaw);
+            const tDirZ = Math.sin(yaw + fanYaw);
+            const steps = isPistil ? 11 : 10;
+
+            for (let q = 0; q < steps; q++) {
+              const u = q / (steps - 1);
+              const reach = (0.46 + u * (isPistil ? 1.92 : 1.76)) * st.scale;
+              const hookY = (0.04 - Math.sin(u * Math.PI * 0.75) * 0.18 + Math.pow(u, 3.0) * 0.96 + fanPitch * u) * st.scale;
+
+              const sp = orientVec([tDirX * reach, hookY, tDirZ * reach], st.tiltX, st.tiltZ);
+              const pos = [st.cx + sp[0], st.cy + sp[1], st.cz + sp[2]];
+              const anchor = [
+                st.cx * 0.32 + dirX * (0.08 + u * 0.22),
+                st.cy - 0.04 + u * 0.74,
+                st.cz * 0.32 + dirZ * (0.08 + u * 0.22)
+              ];
+              points.push({
+                material: q >= steps - 2 ? 2 : 4,
+                char: pickChar(),
+                gatherStart: 2.1 + si * 0.35 + f * 0.06,
+                gatherEnd: 6.9 + si * 0.35 + u * 0.6,
+                start: DROP_TIME + 0.16 + si * 0.08 + f * 0.03,
+                end: DROP_TIME + 3.65 + si * 0.25 + u * 0.75,
+                vortex: makeVortexOrigin(pos),
+                anchor,
+                position: pos
+              });
+            }
+          }
+        }
+      });
+
+      // Светящаяся пыльца вылетает в пространство в момент дропа 8.73с
+      for (let i = 0; i < 64; i++) {
+        const a = rand() * Math.PI * 2;
+        const rad = 2.8 + rand() * 3.1;
+        const y = -3.1 + rand() * 7.0;
+        const pos = [Math.cos(a) * rad, y, Math.sin(a) * rad];
+        points.push({
+          material: i % 3 === 0 ? 2 : 1,
+          char: pickChar(),
+          isDust: true,
+          driftSpeed: 0.35 + rand() * 0.55,
+          driftPhase: rand() * Math.PI * 2,
+          gatherStart: 3.0 + (i % 12) * 0.15,
+          gatherEnd: 7.4 + (i % 12) * 0.12,
+          start: DROP_TIME + 0.1 + (i % 10) * 0.08,
+          end: DROP_TIME + 3.8 + (i % 10) * 0.12,
+          vortex: makeVortexOrigin(pos),
+          anchor: [pos[0] * 0.16, y * 0.5, pos[2] * 0.16],
+          position: pos
+        });
+      }
+
+      return { points };
+    }
+
+    const bouquet = buildLycorisRadiata();
+
+    const canvas = document.getElementById("scene");
+    const ctx = canvas.getContext("2d");
+    const codeBody = document.getElementById("codeBody");
+
+    let isDragging = false;
+    let lastX = 0;
+    let lastY = 0;
+    let dragYaw = 0;
+    let dragPitch = 0;
+    let velYaw = 0;
+    let velPitch = 0;
+    let userZoomScale = 1.0;
+    const activePointers = new Map();
+    let lastPinchDist = null;
+
+    function getPinchDistance() {
+      const pts = Array.from(activePointers.values());
+      if (pts.length < 2) return null;
+      return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    }
+
+    canvas.addEventListener("pointerdown", (e) => {
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      canvas.setPointerCapture(e.pointerId);
+
+      if (activePointers.size === 1) {
+        isDragging = true;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        velYaw = 0;
+        velPitch = 0;
+      } else if (activePointers.size === 2) {
+        isDragging = false;
+        lastPinchDist = getPinchDistance();
+      }
+    });
+
+    canvas.addEventListener("pointermove", (e) => {
+      if (!activePointers.has(e.pointerId)) return;
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (activePointers.size === 2) {
+        const dist = getPinchDistance();
+        if (dist && lastPinchDist) {
+          const ratio = dist / lastPinchDist;
+          userZoomScale = clamp(userZoomScale * ratio, 0.65, 1.85);
+        }
+        lastPinchDist = dist;
+        return;
+      }
+
+      if (!isDragging) return;
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      lastX = e.clientX;
+      lastY = e.clientY;
+
+      const sensitivity = 0.0068;
+      velYaw = dx * sensitivity;
+      velPitch = dy * sensitivity * 0.75;
+
+      dragYaw += velYaw;
+      dragPitch = clamp(dragPitch + velPitch, -0.65, 0.75);
+    });
+
+    function releasePointer(e) {
+      activePointers.delete(e.pointerId);
+      if (activePointers.size < 2) {
+        lastPinchDist = null;
+      }
+      if (activePointers.size === 1) {
+        const remaining = Array.from(activePointers.values())[0];
+        isDragging = true;
+        lastX = remaining.x;
+        lastY = remaining.y;
+      } else if (activePointers.size === 0) {
+        isDragging = false;
+      }
+    }
+
+    canvas.addEventListener("pointerup", releasePointer);
+    canvas.addEventListener("pointercancel", releasePointer);
+
+    canvas.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.06 : 0.94;
+      userZoomScale = clamp(userZoomScale * factor, 0.65, 1.85);
+    }, { passive: false });
+
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(window.innerWidth * dpr);
+      canvas.height = Math.floor(window.innerHeight * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    window.addEventListener("resize", resize);
+    resize();
+
+    const startTime = performance.now();
+    let unlockedAt = null;
+
+    // Привязываем таймлайн анимации напрямую к текущему времени аудиотрека (bgMusic.currentTime),
+    // чтобы момент раскрытия 8.73с идеально совпадал с битом, даже если пользователь нажал на экран на 1-2 секунду
+    function getSceneTime(now) {
+      if (!bgMusic.paused && bgMusic.currentTime > 0.05) {
+        return bgMusic.currentTime;
+      }
+      if (unlockedAt !== null) {
+        return (now - unlockedAt) / 1000;
+      }
+      return (now - startTime) / 1000;
+    }
+
+    bgMusic.addEventListener("play", () => {
+      if (unlockedAt === null) {
+        unlockedAt = performance.now() - bgMusic.currentTime * 1000;
+      }
+    });
+
+    function updateBeatEnergy() {
+      if (analyser && !bgMusic.paused) {
+        analyser.getByteFrequencyData(freqData);
+        let bass = 0;
+        for (let i = 0; i < 6; i++) bass += freqData[i];
+        const norm = (bass / (6 * 255));
+        beatEnergy += (norm - beatEnergy) * 0.24;
+      } else {
+        beatEnergy *= 0.92;
+      }
+    }
+
+    function drawLily(time) {
+      updateBeatEnergy();
+
+      if (!isDragging) {
+        dragYaw += velYaw;
+        dragPitch = clamp(dragPitch + velPitch, -0.65, 0.75);
+        velYaw *= 0.94;
+        velPitch *= 0.92;
+        if (Math.abs(velPitch) < 0.0005) {
+          dragPitch *= 0.985;
+        }
+      }
+
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      ctx.fillStyle = "#000000";
+      ctx.fillRect(0, 0, w, h);
+
+      // Вспышка и разгорание алого ореола ровно в момент дропа 8.73с
+      const introGlow = smootherstep(0.6, 7.5, time) * 0.45 + smootherstep(DROP_TIME, DROP_TIME + 1.8, time) * 0.55;
+      const dropFlash = Math.exp(-Math.pow((time - (DROP_TIME + 0.25)) * 1.4, 2));
+      const glowRadius = Math.min(w, h) * (0.44 + beatEnergy * 0.08 + dropFlash * 0.12);
+      const grad = ctx.createRadialGradient(w * 0.5, h * 0.42, 6, w * 0.5, h * 0.42, glowRadius);
+      const glowAlpha = (0.16 + beatEnergy * 0.15 + dropFlash * 0.24) * introGlow;
+      grad.addColorStop(0, `rgba(255, 28, 48, ${glowAlpha.toFixed(3)})`);
+      grad.addColorStop(0.55, `rgba(140, 10, 25, ${(glowAlpha * 0.44).toFixed(3)})`);
+      grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      // До 8.73с камера плавно собирает бутон на среднем плане, а с 8.73с мягко приближается в момент раскрытия
+      const preZoom = easeInOutSine(time / DROP_TIME) * 0.55;
+      const postZoom = easeOutQuart((time - DROP_TIME) / 3.4) * 0.45;
+      const camZoom = preZoom + postZoom;
+
+      const currentDistance = (19.2 - (19.2 - camera.distance) * camZoom) / userZoomScale;
+      const currentPitch = (0.36 - (0.36 - camera.pitch) * camZoom) + dragPitch;
+
+      // Спокойное вращение во время сборки и плавный импульс оборота на дропе 8.73с
+      const dropSpin = easeOutQuart((time - DROP_TIME) / 3.2) * 0.85;
+      const angle = time * 0.34 + dropSpin + dragYaw;
+
+      const pulseScale = 1 + beatEnergy * 0.085 + dropFlash * 0.04;
+      const fov = Math.min(w, h) * 1.18 * pulseScale;
+      const centerX = w * 0.5;
+      const centerY = h * 0.45;
+
+      const projected = [];
+      for (let i = 0; i < bouquet.points.length; i++) {
+        const pt = bouquet.points[i];
+        const pointReveal = smootherstep(pt.gatherStart, pt.gatherStart + 2.4, time);
+        if (pointReveal <= 0.005) continue;
+
+        let world = openPetal(pt, time);
+        if (pt.isDust) {
+          world = [
+            world[0] + Math.cos(time * pt.driftSpeed + pt.driftPhase) * 0.18,
+            world[1] + Math.sin(time * pt.driftSpeed * 0.8 + pt.driftPhase) * 0.24,
+            world[2] + Math.sin(time * pt.driftSpeed + pt.driftPhase) * 0.18
+          ];
+        }
+
+        let v = rotY(world, angle);
+        v = rotX(v, currentPitch);
+
+        const z = currentDistance - v[2];
+        if (z <= 0.5) continue;
+        const scale = fov / z;
+        const sx = centerX + v[0] * scale;
+        const sy = centerY - v[1] * scale;
+
+        // Световая волна пробегает по бутонам при сборке (до 7.5с) и ярко вспыхивает при раскрытии после 8.73с
+        const wave = Math.exp(-Math.pow((time - (DROP_TIME + 0.45)) * 1.15, 2)) * (pt.material !== 3 ? 1.0 : 0.35);
+        projected.push({ sx, sy, z, pt, pointReveal, wave });
+      }
+
+      projected.sort((a, b) => b.z - a.z);
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+
+      for (let i = 0; i < projected.length; i++) {
+        const { sx, sy, z, pt, pointReveal, wave } = projected[i];
+        const depth = clamp((currentDistance + 4.8 - z) / 9.2, 0.24, 1);
+        const baseSize = pt.isDust ? 4.4 : 5.0;
+        const fontSize = Math.max(5, Math.round((baseSize + depth * 3.7 + beatEnergy * 1.1 + wave * 1.35) * (0.72 + 0.28 * pointReveal)));
+        ctx.font = `600 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+
+        const dustFade = pt.isDust ? 0.65 : 1.0;
+
+        if (pt.material === 1) {
+          const alpha = clamp((0.42 + depth * 0.58 + beatEnergy * 0.22 + wave * 0.32) * pointReveal * dustFade, 0, 1);
+          const g = Math.round(18 + depth * 28 + beatEnergy * 24 + wave * 95);
+          const b = Math.round(30 + depth * 32 + beatEnergy * 28 + wave * 100);
+          ctx.fillStyle = `rgba(255, ${Math.min(255, g)}, ${Math.min(255, b)}, ${alpha.toFixed(3)})`;
+        } else if (pt.material === 4) {
+          const alpha = clamp((0.45 + depth * 0.55 + beatEnergy * 0.2 + wave * 0.32) * pointReveal, 0, 1);
+          const gb = Math.round(58 + wave * 125);
+          ctx.fillStyle = `rgba(255, ${Math.min(255, gb)}, ${Math.min(255, gb + 14)}, ${alpha.toFixed(3)})`;
+        } else if (pt.material === 2) {
+          const alpha = clamp((0.65 + depth * 0.35 + beatEnergy * 0.15 + wave * 0.28) * pointReveal * dustFade, 0, 1);
+          ctx.fillStyle = `rgba(255, ${Math.min(255, Math.round(204 + wave * 50))}, ${Math.min(255, Math.round(96 + wave * 125))}, ${alpha.toFixed(3)})`;
+        } else {
+          const alpha = clamp((0.42 + depth * 0.54 + wave * 0.2) * pointReveal, 0, 1);
+          ctx.fillStyle = `rgba(${Math.min(255, Math.round(110 + wave * 85))}, ${Math.min(255, Math.round(212 + wave * 43))}, ${Math.min(255, Math.round(124 + wave * 85))}, ${alpha.toFixed(3)})`;
+        }
+        ctx.fillText(pt.char, sx, sy);
+      }
+
+      const codeCycle = time % 13.0;
+      const scrollIdx = Math.floor((codeCycle / 13.0) * (codeLines.length - 3));
+      codeBody.innerHTML = codeLines.slice(scrollIdx, scrollIdx + 4).join("\n");
+    }
+
+    function loop(now) {
+      const time = getSceneTime(now);
+      drawLily(time);
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
